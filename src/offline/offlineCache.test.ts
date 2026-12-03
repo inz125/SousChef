@@ -8,6 +8,9 @@ import {
   cachedRecipesRepository,
   cachedShoppingRepository,
   memoryStore,
+  savedInventory,
+  savedShopping,
+  savedStocked,
 } from './offlineCache'
 
 const milk: InventoryItem = {
@@ -113,5 +116,30 @@ describe('cachedShoppingRepository（D-72）', () => {
 
     await repo.add(['豆腐'])
     expect(inner.names()).toEqual(['牛乳', '豆腐'])
+  })
+})
+
+describe('最後に同期した内容の読み出し（D-87: 起動時にすぐ出す）', () => {
+  it('取得して端末に保存した在庫・買い物リスト・常備食品を、通信せずに読み出す', async () => {
+    const store = memoryStore()
+    const inventory = cachedInventoryRepository(new FakeInventoryRepository([milk]), store)
+    const shopping = cachedShoppingRepository(
+      new FakeShoppingRepository({ items: ['卵'], stocked: ['牛乳'] }),
+      store,
+    )
+    await inventory.list()
+    await shopping.list()
+    await shopping.stocked()
+
+    expect(savedInventory(store)).toEqual([milk])
+    expect(savedShopping(store)?.map((i) => i.name)).toEqual(['卵'])
+    expect(savedStocked(store)).toEqual(['牛乳'])
+  })
+
+  it('保存がない・壊れているときは null', () => {
+    const store = memoryStore()
+    expect(savedInventory(store)).toBeNull()
+    store.set('souschef:inventory', '{broken')
+    expect(savedInventory(store)).toBeNull()
   })
 })

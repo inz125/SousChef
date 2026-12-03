@@ -2,7 +2,12 @@ import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStor
 import { CartIcon } from '../TabIcon'
 import { EmptyState } from '../ui/EmptyState'
 import { useOnline } from '../lib/useOnline'
-import type { KeyValueStore } from '../offline/offlineCache'
+import {
+  savedInventory,
+  savedShopping,
+  savedStocked,
+  type KeyValueStore,
+} from '../offline/offlineCache'
 import type { ReceiptReader } from '../receipt/receiptReader'
 import { ReceiptSheet } from '../receipt/ReceiptSheet'
 import { expiryStatus } from '../domain/expiry'
@@ -87,11 +92,14 @@ export function InventoryScreen({
   store,
   onPlanMeals,
 }: Props) {
-  const [items, setItems] = useState<InventoryItem[] | null>(null)
+  // 最後に同期した内容をすぐ出し、サーバから取れたら差し替える（D-87）
+  const [items, setItems] = useState<InventoryItem[] | null>(() => savedInventory(store))
   const [catalog, setCatalog] = useState<CatalogEntry[]>([])
   const [tab, setTab] = useState<Page>('all')
-  const [shoppingItems, setShoppingItems] = useState<ShoppingItem[]>([])
-  const [stocked, setStocked] = useState<string[]>([])
+  const [shoppingItems, setShoppingItems] = useState<ShoppingItem[]>(
+    () => savedShopping(store) ?? [],
+  )
+  const [stocked, setStocked] = useState<string[]>(() => savedStocked(store) ?? [])
   const [sheet, setSheet] = useState<Sheet>(null)
   // 長押しでメニューを開いている食材と、その画面上の位置（D-56・D-59）
   const [menu, setMenu] = useState<{ item: InventoryItem; anchor: Anchor } | null>(null)
@@ -117,13 +125,11 @@ export function InventoryScreen({
   const loadSeq = useRef(0)
   const reload = useCallback(() => {
     const seq = ++loadSeq.current
-    return Promise.all([repo.list(), repo.catalog()])
-      .then(([list, entries]) => {
-        if (seq !== loadSeq.current) return
-        setItems(list)
-        setCatalog(entries)
-      })
-      .catch(() => seq === loadSeq.current && setError('在庫を読み込めませんでした'))
+    // 在庫の並びは補完候補（入力欄の候補にだけ使う）の取得を待たない（D-87）
+    return Promise.all([
+      repo.list().then((list) => seq === loadSeq.current && setItems(list)),
+      repo.catalog().then((entries) => seq === loadSeq.current && setCatalog(entries)),
+    ]).catch(() => seq === loadSeq.current && setError('在庫を読み込めませんでした'))
   }, [repo])
 
   useEffect(() => {
