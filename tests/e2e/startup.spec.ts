@@ -61,26 +61,14 @@ test('ログインの更新が通信の失敗で終わっても、ログイン�
   const name = await addAndSync(page)
   await expireStoredLogin(page)
 
-  let attempts = 0
-  await context.route('**/auth/v1/token**', async (route) => {
-    attempts++
-    await route.abort('internetdisconnected')
-  })
+  await context.route('**/auth/v1/token**', (route) => route.abort('internetdisconnected'))
 
   await page.reload()
   await expect(page.getByRole('listitem', { name })).toBeVisible({ timeout: 2000 })
 
-  // 再試行が終わる（再試行の間隔は最大で約 13 秒なので、15 秒新しい試行が来ない）まで待ってから確かめる
-  await expect
-    .poll(
-      async () => {
-        const before = attempts
-        await page.waitForTimeout(15_000)
-        return attempts > 0 && attempts === before
-      },
-      { timeout: 80_000, intervals: [0] },
-    )
-    .toBe(true)
+  // supabase-js が再試行を諦めるまで待つ（以前はここでログイン画面になっていた）。
+  // 30 秒ごとの自動更新も失敗し続けるので、試行が止むのを待つ代わりに時間で待つ
+  await page.waitForTimeout(30_000)
   await expect(page.getByLabel('メールアドレス')).toHaveCount(0)
   await expect(page.getByRole('listitem', { name })).toBeVisible()
   await context.unroute('**/auth/v1/token**')
