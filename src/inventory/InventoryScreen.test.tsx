@@ -1653,3 +1653,60 @@ describe('InventoryScreen 期限が近い食材の帯（D-76）', () => {
     expect(thaw.compareDocumentPosition(expiring) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })
+
+describe('起動時に最後の内容をすぐ出す（D-87）', () => {
+  const savedStore = () => {
+    const store = memoryStore()
+    store.set('souschef:inventory', JSON.stringify([item({ name: '牛乳' })]))
+    store.set(
+      'souschef:shopping',
+      JSON.stringify([{ id: 's1', name: '卵', checked: false, createdAt: '2026-10-25T00:00:00Z' }]),
+    )
+    store.set('souschef:stocked-foods', JSON.stringify([]))
+    return store
+  }
+
+  const renderWith = (
+    repo: FakeInventoryRepository,
+    shopping: FakeShoppingRepository,
+    store: KeyValueStore,
+  ) =>
+    render(
+      <InventoryScreen
+        repo={repo}
+        shopping={shopping}
+        receipt={new ReceiptReader(new FakeReceiptApi())}
+        today={TODAY}
+        me={ME}
+        now={() => NOON}
+        store={store}
+      />,
+    )
+
+  it('サーバの返事を待たずに、端末に残っている在庫と買い物リストの件数を出す', () => {
+    const repo = new FakeInventoryRepository([item({ name: '豆腐' })])
+    const shopping = new FakeShoppingRepository()
+    vi.spyOn(repo, 'list').mockReturnValue(new Promise(() => {}))
+    vi.spyOn(shopping, 'list').mockReturnValue(new Promise(() => {}))
+    renderWith(repo, shopping, savedStore())
+
+    expect(screen.getByRole('listitem', { name: '牛乳' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '買い物（1 件）' })).toBeInTheDocument()
+  })
+
+  it('サーバから取れたら最新に差し替える', async () => {
+    const repo = new FakeInventoryRepository([item({ name: '豆腐' })])
+    renderWith(repo, new FakeShoppingRepository(), savedStore())
+
+    expect(await screen.findByRole('listitem', { name: '豆腐' })).toBeInTheDocument()
+    expect(screen.queryByRole('listitem', { name: '牛乳' })).not.toBeInTheDocument()
+  })
+
+  it('在庫の並びは補完候補の取得を待たない', async () => {
+    const repo = new FakeInventoryRepository([item({ name: '豆腐' })])
+    vi.spyOn(repo, 'catalog').mockReturnValue(new Promise(() => {}))
+    renderWith(repo, new FakeShoppingRepository(), memoryStore())
+
+    expect(await screen.findByRole('listitem', { name: '豆腐' })).toBeInTheDocument()
+  })
+})

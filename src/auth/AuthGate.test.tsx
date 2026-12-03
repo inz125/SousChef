@@ -94,3 +94,46 @@ describe('AuthGate（D-15: メールアドレスとパスワード）', () => {
     )
   })
 })
+
+describe('AuthGate の起動（D-87: ログインの確認を待たない）', () => {
+  it('端末にログインが残っていれば、ログインの確認を待たずにアプリ本体を出す', () => {
+    const auth = new FakeAuth({ signedInAs: 'me@example.com', sessionCheck: 'pending' })
+    setup(auth)
+    expect(screen.getByText('アプリ本体（me@example.com）')).toBeInTheDocument()
+  })
+
+  it('ログインの確認が終わってもアプリ本体のまま', async () => {
+    const auth = new FakeAuth({ signedInAs: 'me@example.com', sessionCheck: 'pending' })
+    setup(auth)
+    await act(async () => auth.finishSessionCheck({ email: 'me@example.com' }))
+    expect(screen.getByText('アプリ本体（me@example.com）')).toBeInTheDocument()
+  })
+
+  it('ログインの確認が通信の失敗で終わったら、ログイン画面にせずアプリ本体のまま', async () => {
+    const auth = new FakeAuth({ signedInAs: 'me@example.com', sessionCheck: 'pending' })
+    setup(auth)
+    await act(async () => auth.finishSessionCheck('network'))
+    expect(screen.getByText('アプリ本体（me@example.com）')).toBeInTheDocument()
+    expect(screen.queryByLabelText('メールアドレス')).not.toBeInTheDocument()
+  })
+
+  it('サーバがログインを無効と返したら、ログイン画面に移る', async () => {
+    const auth = new FakeAuth({ signedInAs: 'me@example.com', sessionCheck: 'pending' })
+    setup(auth)
+    await act(async () => auth.finishSessionCheck(null))
+    expect(await screen.findByLabelText('メールアドレス')).toBeInTheDocument()
+    expect(screen.queryByText(/アプリ本体/)).not.toBeInTheDocument()
+  })
+
+  it('ログインの確認の途中でログアウトが伝わったら、ログイン画面に移る', async () => {
+    const auth = new FakeAuth({ signedInAs: 'me@example.com', sessionCheck: 'pending' })
+    setup(auth)
+    await act(() => auth.signOut())
+    expect(await screen.findByLabelText('メールアドレス')).toBeInTheDocument()
+  })
+
+  it('端末にログインが残っていなければ、すぐログイン画面を出す', () => {
+    setup(new FakeAuth({ sessionCheck: 'pending' }))
+    expect(screen.getByLabelText('メールアドレス')).toBeInTheDocument()
+  })
+})

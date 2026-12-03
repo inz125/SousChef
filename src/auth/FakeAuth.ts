@@ -1,19 +1,48 @@
 import { SignInError, type AuthApi, type Session } from './AuthApi'
 
+/** 起動時のログインの確認の結果。'network' は通信の失敗（ログアウトではない。D-87） */
+type SessionCheckResult = Session | null | 'network'
+
 /** テスト用のインメモリ認証 */
 export class FakeAuth implements AuthApi {
   private session: Session | null
   private readonly users: Record<string, string>
   private readonly listeners = new Set<(s: Session | null) => void>()
   private nextFailure: SignInError | null = null
+  private readonly sessionCheck: 'immediate' | 'pending'
+  private finishCheck: ((result: SessionCheckResult) => void) | null = null
 
-  constructor(opts: { signedInAs?: string; users?: Record<string, string> } = {}) {
+  /**
+   * sessionCheck: 'pending' なら getSession は finishSessionCheck を呼ぶまで返らない
+   * （ログインの更新に時間がかかる・通信が失敗する起動の再現用。D-87）
+   */
+  constructor(
+    opts: {
+      signedInAs?: string
+      users?: Record<string, string>
+      sessionCheck?: 'immediate' | 'pending'
+    } = {},
+  ) {
     this.session = opts.signedInAs ? { email: opts.signedInAs } : null
     this.users = opts.users ?? {}
+    this.sessionCheck = opts.sessionCheck ?? 'immediate'
+  }
+
+  storedSession() {
+    return this.session
   }
 
   async getSession() {
-    return this.session
+    if (this.sessionCheck === 'immediate') return this.session
+    const result = await new Promise<SessionCheckResult>((resolve) => (this.finishCheck = resolve))
+    if (result === 'network') throw new Error('Failed to fetch')
+    this.session = result
+    return result
+  }
+
+  /** 'pending' の getSession を終わらせる */
+  finishSessionCheck(result: SessionCheckResult) {
+    this.finishCheck?.(result)
   }
 
   onSessionChange(listener: (s: Session | null) => void) {

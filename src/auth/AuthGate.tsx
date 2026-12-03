@@ -4,11 +4,16 @@ import { SignInError, type AuthApi, type Session } from './AuthApi'
 type Props = { auth: AuthApi; children: (session: Session) => ReactNode }
 
 export function AuthGate({ auth, children }: Props) {
-  const [session, setSession] = useState<Session | null | undefined>(undefined)
+  // 端末に残っているログインですぐ画面を出し、ログインの確認（期限切れなら更新の通信）は裏で待つ（D-87）
+  const [session, setSession] = useState<Session | null>(() => auth.storedSession())
 
   useEffect(() => {
     let active = true
-    auth.getSession().then((s) => active && setSession(s))
+    auth.getSession().then(
+      (s) => active && setSession(s),
+      // 通信の失敗で確かめられないときはログアウトにせず、最後の内容を出し続ける（D-17）
+      () => {},
+    )
     const unsubscribe = auth.onSessionChange(setSession)
     return () => {
       active = false
@@ -16,7 +21,6 @@ export function AuthGate({ auth, children }: Props) {
     }
   }, [auth])
 
-  if (session === undefined) return null
   if (session === null) return <LoginScreen auth={auth} />
 
   return <>{children(session)}</>

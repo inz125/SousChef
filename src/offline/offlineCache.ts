@@ -1,5 +1,7 @@
 // オフライン時の閲覧（D-17）。最後に取得した在庫・補完候補・★保存したレシピを端末に保存し、
 // 取得できないときはそれを返す。編集は元の保存先にそのまま渡す（オフラインでは失敗する）
+import type { InventoryItem } from '../domain/inventory'
+import type { ShoppingItem } from '../domain/shopping'
 import type { InventoryRepository } from '../inventory/InventoryRepository'
 import type { RecipesRepository } from '../recipes/RecipesRepository'
 import type { ShoppingRepository } from '../shopping/ShoppingRepository'
@@ -36,6 +38,36 @@ export function localStore(): KeyValueStore {
 
 export type IsOnline = () => boolean
 
+const KEYS = {
+  inventory: 'souschef:inventory',
+  catalog: 'souschef:catalog',
+  savedDishes: 'souschef:saved-dishes',
+  shopping: 'souschef:shopping',
+  stocked: 'souschef:stocked-foods',
+} as const
+
+/** 端末に保存した値。ない・壊れているときは null */
+function readSaved<T>(store: KeyValueStore, key: string): T | null {
+  const saved = store.get(key)
+  if (saved === null) return null
+  try {
+    return JSON.parse(saved) as T
+  } catch {
+    return null
+  }
+}
+
+/** 最後に同期した在庫。起動時に通信を待たずに出す（D-87） */
+export const savedInventory = (store: KeyValueStore) =>
+  readSaved<InventoryItem[]>(store, KEYS.inventory)
+
+/** 最後に同期した買い物リスト（D-87） */
+export const savedShopping = (store: KeyValueStore) =>
+  readSaved<ShoppingItem[]>(store, KEYS.shopping)
+
+/** 最後に同期した常備食品の名前（D-87） */
+export const savedStocked = (store: KeyValueStore) => readSaved<string[]>(store, KEYS.stocked)
+
 const browserOnline: IsOnline = () => typeof navigator === 'undefined' || navigator.onLine
 
 /**
@@ -43,15 +75,7 @@ const browserOnline: IsOnline = () => typeof navigator === 'undefined' || naviga
  * 端末がオフラインと分かっているときは通信しない（supabase-js は失敗すると再試行し、表示まで数秒かかるため）
  */
 function cached<T>(store: KeyValueStore, key: string, load: () => Promise<T>, isOnline: IsOnline) {
-  const fromStore = (): T | null => {
-    const saved = store.get(key)
-    if (saved === null) return null
-    try {
-      return JSON.parse(saved) as T
-    } catch {
-      return null
-    }
-  }
+  const fromStore = () => readSaved<T>(store, key)
 
   return async (): Promise<T> => {
     if (!isOnline()) {
@@ -77,8 +101,8 @@ export function cachedInventoryRepository(
 ): InventoryRepository {
   return {
     ...bindAll(repo),
-    list: cached(store, 'souschef:inventory', () => repo.list(), isOnline),
-    catalog: cached(store, 'souschef:catalog', () => repo.catalog(), isOnline),
+    list: cached(store, KEYS.inventory, () => repo.list(), isOnline),
+    catalog: cached(store, KEYS.catalog, () => repo.catalog(), isOnline),
   }
 }
 
@@ -89,7 +113,7 @@ export function cachedRecipesRepository(
 ): RecipesRepository {
   return {
     ...bindAll(repo),
-    savedDishes: cached(store, 'souschef:saved-dishes', () => repo.savedDishes(), isOnline),
+    savedDishes: cached(store, KEYS.savedDishes, () => repo.savedDishes(), isOnline),
   }
 }
 
@@ -101,8 +125,8 @@ export function cachedShoppingRepository(
 ): ShoppingRepository {
   return {
     ...bindAll(repo),
-    list: cached(store, 'souschef:shopping', () => repo.list(), isOnline),
-    stocked: cached(store, 'souschef:stocked-foods', () => repo.stocked(), isOnline),
+    list: cached(store, KEYS.shopping, () => repo.list(), isOnline),
+    stocked: cached(store, KEYS.stocked, () => repo.stocked(), isOnline),
   }
 }
 
