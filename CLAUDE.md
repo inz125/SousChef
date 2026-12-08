@@ -20,3 +20,6 @@
 - Claude API キーはフロントエンドに置かない（Supabase Edge Functions 経由）
 - テストで実際の Claude API を呼ばない
 - テストは開発用 DB（:54321）ではなくテスト用 DB（:54421、`npm run test:db:start`）で実行する
+- コミット・push の前に、スキル `verify-before-push` で `npm run check` を丸ごと流す（`vitest` と `tsc` だけで済ませない）。流せない検査は名指しで報告する
+- PR を作ったら、スキル `watch-pr-ci` で CI が緑になるまで見る。緑を確かめてから報告する
+- タブを移っても続く待ちのある処理を作るときは、スキル `background-task-store` の型に従う
