@@ -231,15 +231,16 @@ function useMealToast(planner: MealPlanner, tab: TabHash) {
   const [badge, setBadge] = useState(false)
   useEffect(() => {
     if (!away) return
-    return planner.onEvent((e) => {
+    const off = planner.onEvent((e) => {
       setToast(e)
       if (e.kind === 'done') setBadge(true)
     })
+    // 献立タブを開いたら（別のタブにいる間が終わったら）印を消す
+    return () => {
+      off()
+      setBadge(false)
+    }
   }, [planner, away])
-  // 献立タブを開いたら印を消す
-  useEffect(() => {
-    if (!away) setBadge(false)
-  }, [away])
   useEffect(() => {
     if (!toast) return
     const timer = setTimeout(() => setToast(null), RECEIPT_TOAST_MS)
