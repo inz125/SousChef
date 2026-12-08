@@ -12,7 +12,8 @@ CI が落ちる原因の多くは「CI だけが流す検査を手元で流し�
 1. `npm run check` を流す（format:check → lint → typecheck → test。CI の `check` ジョブと同じ）。**終了コードで判断**し、出力の grep で済ませない
 2. Docker が使える環境なら `npm run verify`（統合テスト・E2E・build まで）を流す。使えない環境では、流せなかった検査（統合・E2E）を PR の本文と報告に名指しで書く
 3. 失敗したら直して 1 からやり直す。Prettier の差は `npx prettier --write <変更したファイル>` で直す
-4. コミット・push する
+4. 実装の PR なら、仕様書の「6. 実装待ち」から実装した項目を消したか確かめる（`docs/dev-process.md` 段階 B の 4）
+5. コミット・push する
 
 ## 落とし穴
 
