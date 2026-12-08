@@ -424,6 +424,100 @@ describe('App', () => {
     act(() => window.dispatchEvent(new Event('online')))
   })
 
+  describe('提案中に別のタブへ移る（D-88）', () => {
+    async function startSuggesting(meals: FakeMealsApi) {
+      const user = userEvent.setup()
+      meals.hold = true
+      // 前回の結果がある状態から「同条件でもう一度」で提案を待つ
+      const store = memoryStore()
+      saveLastSuggestions(store, {
+        conditions: {
+          maxMinutes: 30,
+          allowShopping: false,
+          riceCooked: true,
+          noodle: null,
+          soup: true,
+          sideDish: true,
+          sideMicrowave: false,
+          mood: '',
+          mustUse: [],
+        },
+        plans: SAMPLE_SUGGESTIONS.map((r) => ({ outline: outlineOf(r), recipe: r })),
+      })
+      render(
+        <App
+          auth={new FakeAuth({ signedInAs: 'me@example.com' })}
+          inventory={new FakeInventoryRepository()}
+          settings={new FakeSettingsRepository()}
+          meals={meals}
+          receipt={new FakeReceiptApi()}
+          recipes={new FakeRecipesRepository()}
+          shopping={new FakeShoppingRepository()}
+          store={store}
+          updater={new FakeAppUpdater()}
+          now={() => new Date(2026, 9, 25)}
+        />,
+      )
+      const nav = await screen.findByRole('navigation')
+      await user.click(within(nav).getByRole('link', { name: '献立' }))
+      await user.click(await screen.findByRole('button', { name: '同条件でもう一度' }))
+      await screen.findByText(/考えています/)
+      return { user, nav }
+    }
+
+    it('別のタブで終わったら、お知らせと献立タブの印を出し、献立を開くと印が消えて案が出る', async () => {
+      const meals = new FakeMealsApi()
+      const { user, nav } = await startSuggesting(meals)
+      await user.click(within(nav).getByRole('link', { name: '在庫' }))
+      await screen.findByText('食材がありません')
+
+      await act(async () => meals.release())
+
+      expect(await screen.findByRole('status', { name: '献立の提案' })).toHaveTextContent(
+        '献立を提案しました',
+      )
+      const mealsTab = within(nav).getByRole('link', { name: '献立（新しい提案あり）' })
+      expect(mealsTab.querySelector('.tab-badge')).not.toBeNull()
+
+      await user.click(mealsTab)
+      expect(await screen.findAllByRole('article')).toHaveLength(3)
+      expect(screen.queryByRole('heading', { name: '調理時間はどのくらい？' })).toBeNull()
+      expect(document.querySelector('.tab-badge')).toBeNull()
+    })
+
+    it('別のタブで失敗したら、その画面ですぐ知らせ、献立タブに印は付けない', async () => {
+      const meals = new FakeMealsApi()
+      meals.error = '本日の提案の上限に達しました'
+      const { user, nav } = await startSuggesting(meals)
+      await user.click(within(nav).getByRole('link', { name: '設定' }))
+      await screen.findByLabelText('常備している調味料')
+
+      await act(async () => meals.release())
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('本日の提案の上限に達しました')
+      expect(document.querySelector('.tab-badge')).toBeNull()
+      await user.click(within(nav).getByRole('link', { name: '献立' }))
+      // 前の結果が残っている
+      expect(await screen.findAllByRole('article')).toHaveLength(3)
+      expect(screen.queryByText(/考えています/)).toBeNull()
+    })
+
+    it('献立タブにいる間に終わっても、お知らせと印は出ない', async () => {
+      const meals = new FakeMealsApi()
+      const { user, nav } = await startSuggesting(meals)
+      await user.click(within(nav).getByRole('link', { name: '在庫' }))
+      await screen.findByText('食材がありません')
+      await user.click(within(nav).getByRole('link', { name: '献立' }))
+      await screen.findByText(/考えています/)
+
+      await act(async () => meals.release())
+
+      expect(await screen.findAllByRole('article')).toHaveLength(3)
+      expect(screen.queryByRole('status', { name: '献立の提案' })).toBeNull()
+      expect(document.querySelector('.tab-badge')).toBeNull()
+    })
+  })
+
   describe('レシートの読み取り中に別のタブへ移る（D-70）', () => {
     const photo = () => new File(['x'], 'receipt.jpg', { type: 'image/jpeg' })
 

@@ -1684,3 +1684,82 @@ describe('MealsScreen 期限が近い食材から始める（D-76）', () => {
     await act(async () => api.release())
   })
 })
+
+describe('MealsScreen 提案中のタブ移動（D-88）', () => {
+  /** 同じ planner で描き直す（タブを移って戻る） */
+  function comeBack(first: ReturnType<typeof setup>) {
+    first.view.unmount()
+    return setup(first.api, first.store, first.inventory, first.recipes, first.planner)
+  }
+
+  it('初めての提案を待っている間にタブを移って戻っても、考えています…を出し、終わったら案を出す', async () => {
+    const api = new FakeMealsApi()
+    api.hold = true
+    const first = setup(api)
+    await suggest(first.user)
+    await screen.findByText(/考えています/)
+
+    const back = comeBack(first)
+
+    expect(screen.getByText(/考えています/)).toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: '調理時間はどのくらい？' }),
+    ).not.toBeInTheDocument()
+    await act(async () => back.api.release())
+    expect(await screen.findAllByRole('article')).toHaveLength(3)
+    expect(screen.queryByText(/考えています/)).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: '調理時間はどのくらい？' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('同条件でもう一度を待っている間に戻ると、前の案と次の提案のボタンを出さない', async () => {
+    const api = new FakeMealsApi()
+    const first = setup(api)
+    await suggest(first.user)
+    await screen.findAllByRole('article')
+    api.hold = true
+    await first.user.click(screen.getByRole('button', { name: '同条件でもう一度' }))
+    await screen.findByText(/考えています/)
+
+    comeBack(first)
+
+    expect(screen.getByText(/考えています/)).toBeInTheDocument()
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新規で提案' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '同条件でもう一度' })).not.toBeInTheDocument()
+    await act(async () => api.release())
+    expect(await screen.findAllByRole('article')).toHaveLength(3)
+    expect(screen.getByRole('button', { name: '同条件でもう一度' })).toBeInTheDocument()
+  })
+
+  it('戻ってから失敗したら、理由を出す', async () => {
+    const api = new FakeMealsApi()
+    api.hold = true
+    api.error = '本日の提案の上限に達しました'
+    const first = setup(api)
+    await suggest(first.user)
+    await screen.findByText(/考えています/)
+    comeBack(first)
+
+    await act(async () => api.release())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('本日の提案の上限に達しました')
+    expect(screen.queryByText(/考えています/)).not.toBeInTheDocument()
+  })
+
+  it('別のタブにいる間に失敗したら、戻ると 1 問目を出す', async () => {
+    const api = new FakeMealsApi()
+    api.hold = true
+    api.error = '本日の提案の上限に達しました'
+    const first = setup(api)
+    await suggest(first.user)
+    await screen.findByText(/考えています/)
+    first.view.unmount()
+    await act(async () => api.release())
+
+    setup(api, first.store, first.inventory, first.recipes, first.planner)
+
+    expect(await heading('調理時間はどのくらい？')).toBeInTheDocument()
+  })
+})
