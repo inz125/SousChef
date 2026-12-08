@@ -19,6 +19,7 @@ import { useSavedDishes } from '../recipes/useSavedDishes'
 import { dishesOf, type Course } from '../../supabase/functions/_shared/meals.ts'
 import type { MealPlanner, ShownPlan } from './mealPlanner'
 import { MealInterview } from './MealInterview'
+import { ThinkingChef } from './illustrations/ThinkingChef'
 import { conditionsSummary } from './conditionsSummary'
 import type { MealConditions, MealOutline, MealSuggestion } from './MealsApi'
 
@@ -159,9 +160,10 @@ export function MealsScreen({
       ) : null}
 
       {loading && (
-        <p role="status" className="loading">
-          考えています…（15 秒ほどかかります）
-        </p>
+        <div role="status" className="loading">
+          <ThinkingChef />
+          <p>考えています…（15 秒ほどかかります）</p>
+        </div>
       )}
       {error && <p role="alert">{error}</p>}
       {notice && (

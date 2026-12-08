@@ -259,3 +259,36 @@ test('案の一覧をレシピより先に出し、レシピはできたら開�
   await recipe.getByRole('button', { name: '閉じる' }).click()
   await expect(card).not.toContainText('レシピを作っています…')
 })
+
+test('提案を待つ間はシェフを出し、「視差効果を減らす」が有効なら動かさずご飯茶碗だけを見せる（D-89）', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await routeSuggestMeals(page)
+  // 提案を止めておき、待っている間の絵を確かめる
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/functions/v1/suggest-meals', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    await gate
+    return route.fallback()
+  })
+  await loginAsNewMember(page)
+  await page.getByRole('link', { name: '献立' }).click()
+  await answerMealInterview(page)
+  await page.getByRole('button', { name: '献立を提案してもらう' }).click()
+
+  const chef = page.getByTestId('thinking-chef')
+  await expect(chef).toBeVisible()
+  await expect(page.getByText('考えています…（15 秒ほどかかります）')).toBeVisible()
+  const head = chef.locator('.thinking-chef-head')
+  expect(await head.evaluate((e) => getComputedStyle(e).animationName)).toBe('none')
+  const opacities = await chef
+    .locator('.thinking-dish')
+    .evaluateAll((els) => els.map((e) => getComputedStyle(e).opacity))
+  expect(opacities).toEqual(['1', '0', '0', '0'])
+
+  release()
+  await waitForRecipes(page)
+  await expect(chef).toHaveCount(0)
+})

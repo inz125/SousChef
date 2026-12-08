@@ -1763,3 +1763,91 @@ describe('MealsScreen 提案中のタブ移動（D-88）', () => {
     expect(await heading('調理時間はどのくらい？')).toBeInTheDocument()
   })
 })
+
+describe('MealsScreen 提案を待つ間のシェフ（D-89）', () => {
+  const chef = () => screen.queryByTestId('thinking-chef')
+
+  function comeBack(first: ReturnType<typeof setup>) {
+    first.view.unmount()
+    return setup(first.api, first.store, first.inventory, first.recipes, first.planner)
+  }
+
+  it('待っていなければ出さない', async () => {
+    setup()
+    await heading('調理時間はどのくらい？')
+    expect(chef()).not.toBeInTheDocument()
+  })
+
+  it('待っている間は「考えています…」の上に出し、絵の中に吹き出しと 4 つの料理がある。読み上げない', async () => {
+    const api = new FakeMealsApi()
+    api.hold = true
+    const { user } = setup(api)
+    await suggest(user)
+
+    const status = await screen.findByRole('status')
+    const el = within(status).getByTestId('thinking-chef')
+    expect(el).toHaveAttribute('aria-hidden', 'true')
+    expect(el.compareDocumentPosition(within(status).getByText(/考えています/))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+    expect(el.querySelector('.thinking-bubble')).not.toBeNull()
+    expect(el.querySelectorAll('.thinking-dish')).toHaveLength(4)
+    expect(status).toHaveTextContent('考えています…（15 秒ほどかかります）')
+  })
+
+  it('提案が終わったら消え、案の一覧が出る', async () => {
+    const api = new FakeMealsApi()
+    api.hold = true
+    const { user } = setup(api)
+    await suggest(user)
+    expect(await screen.findByTestId('thinking-chef')).toBeInTheDocument()
+
+    await act(async () => api.release())
+
+    expect(await screen.findAllByRole('article')).toHaveLength(3)
+    expect(chef()).not.toBeInTheDocument()
+  })
+
+  it('提案が失敗したら消え、失敗の知らせが出る', async () => {
+    const api = new FakeMealsApi()
+    api.hold = true
+    api.error = '本日の提案の上限に達しました'
+    const { user } = setup(api)
+    await suggest(user)
+    expect(await screen.findByTestId('thinking-chef')).toBeInTheDocument()
+
+    await act(async () => api.release())
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(chef()).not.toBeInTheDocument()
+  })
+
+  it('「同条件でもう一度」を待っている間も出る', async () => {
+    const api = new FakeMealsApi()
+    const { user } = setup(api)
+    await suggest(user)
+    await screen.findAllByRole('article')
+    api.hold = true
+    await user.click(screen.getByRole('button', { name: '同条件でもう一度' }))
+
+    expect(await screen.findByTestId('thinking-chef')).toBeInTheDocument()
+    await act(async () => api.release())
+    await screen.findAllByRole('article')
+    expect(chef()).not.toBeInTheDocument()
+  })
+
+  it('タブを移って戻っても、まだ待っていれば出ている', async () => {
+    const api = new FakeMealsApi()
+    api.hold = true
+    const first = setup(api)
+    await suggest(first.user)
+    await screen.findByTestId('thinking-chef')
+
+    comeBack(first)
+
+    expect(screen.getByTestId('thinking-chef')).toBeInTheDocument()
+    await act(async () => api.release())
+    await screen.findAllByRole('article')
+    expect(chef()).not.toBeInTheDocument()
+  })
+})
