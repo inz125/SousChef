@@ -17,6 +17,10 @@ export type ShownPlan = Plan & {
 
 export type PlannerState = { conditions: MealConditions; plans: ShownPlan[] } | null
 
+/** 提案が終わったことの知らせ。どの画面でもお知らせを出せるように流す（D-88） */
+export type PlannerEvent = { kind: 'done' } | { kind: 'failed'; message: string }
+
+const SUGGEST_FAILED = '献立の提案に失敗しました'
 const RECIPE_FAILED = 'レシピを作れませんでした'
 
 export class MealPlanner {
@@ -26,8 +30,13 @@ export class MealPlanner {
   private round = 0
   private api: MealsApi
   private store: KeyValueStore
-  /** 案を作ってもらっている途中か。タブを移って戻っても分かるよう、ここに持つ（D-76） */
-  suggesting = false
+  private eventListeners = new Set<(e: PlannerEvent) => void>()
+  /** 案を作ってもらっている途中か。タブを移って戻っても分かるよう、ここに持つ（D-76・D-88） */
+  private suggestingNow = false
+
+  get suggesting() {
+    return this.suggestingNow
+  }
 
   constructor(api: MealsApi, store: KeyValueStore) {
     this.api = api
@@ -54,16 +63,36 @@ export class MealPlanner {
 
   getSnapshot = () => this.state
 
+  /** 案を作ってもらっている途中か（購読用） */
+  getSuggesting = () => this.suggestingNow
+
+  /** 提案の終わり・失敗を受け取る */
+  onEvent(listener: (e: PlannerEvent) => void) {
+    this.eventListeners.add(listener)
+    return () => {
+      this.eventListeners.delete(listener)
+    }
+  }
+
   /** 案を作ってもらい、すぐ 3 案のレシピを同時に作り始める。失敗したら MealsError で、前の結果は残す */
   async suggest(conditions: MealConditions) {
-    this.suggesting = true
+    this.suggestingNow = true
+    this.notify()
     let outlines
     try {
       outlines = await this.api.suggest(conditions)
-    } finally {
-      this.suggesting = false
+    } catch (err) {
+      this.suggestingNow = false
+      this.notify()
+      this.emit({
+        kind: 'failed',
+        message: err instanceof MealsError ? err.message : SUGGEST_FAILED,
+      })
+      throw err
     }
     this.round++
+    // 待ちの終わりと新しい案は 1 回の更新で知らせる（古い案が一瞬出ないように）
+    this.suggestingNow = false
     this.set({
       conditions,
       plans: outlines.map((outline) => ({
@@ -74,6 +103,7 @@ export class MealPlanner {
         revising: [],
       })),
     })
+    this.emit({ kind: 'done' })
     outlines.forEach((_, i) => this.makeRecipe(i))
   }
 
@@ -158,6 +188,14 @@ export class MealPlanner {
       conditions: state.conditions,
       plans: state.plans.map(({ outline, recipe, revisions }) => ({ outline, recipe, revisions })),
     })
+    this.notify()
+  }
+
+  private notify() {
     for (const listener of this.listeners) listener()
+  }
+
+  private emit(event: PlannerEvent) {
+    for (const listener of this.eventListeners) listener(event)
   }
 }

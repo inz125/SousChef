@@ -9,7 +9,7 @@ import { InventoryScreen } from './inventory/InventoryScreen'
 import type { MealsApi } from './meals/MealsApi'
 import type { ReceiptApi } from './receipt/ReceiptApi'
 import { ReceiptReader, type ReceiptEvent } from './receipt/receiptReader'
-import { MealPlanner } from './meals/mealPlanner'
+import { MealPlanner, type PlannerEvent } from './meals/mealPlanner'
 import { MealsScreen } from './meals/MealsScreen'
 import type { RecipesRepository } from './recipes/RecipesRepository'
 import { RecipesScreen } from './recipes/RecipesScreen'
@@ -68,6 +68,8 @@ function App({
   const [reader] = useState(() => new ReceiptReader(receipt))
   const receiptPending = useSyncExternalStore(reader.subscribe, reader.getSnapshot).items !== null
   const receiptToast = useReceiptToast(reader, tab !== '#/')
+  // 提案が別のタブで終わったら、お知らせと献立タブの印を出す（D-88）
+  const { toast: mealToast, badge: mealBadge } = useMealToast(planner, tab)
   // 在庫の期限が近い食材の帯から献立タブへ渡す、使いたい食材（D-76）。献立タブが受け取ったら消す
   const [mealStart, setMealStart] = useState<{ mustUse: string[] } | null>(null)
   const planMeals = useCallback((mustUse: string[]) => {
@@ -166,16 +168,29 @@ function App({
               {receiptToast.message}
             </div>
           )}
+          {mealToast?.kind === 'done' && (
+            <div role="status" aria-label="献立の提案" className="toast">
+              献立を提案しました
+            </div>
+          )}
+          {mealToast?.kind === 'failed' && (
+            <div role="alert" className="toast">
+              {mealToast.message}
+            </div>
+          )}
           <nav className="tab-bar">
             {TABS.map((t) => {
               // 確認待ちのレシートがあれば、在庫タブのアイコンに印を付ける（D-70）
-              const badge = t.hash === '#/' && receiptPending && tab !== '#/'
+              const badge =
+                (t.hash === '#/' && receiptPending && tab !== '#/') ||
+                (t.hash === '#/meals' && mealBadge)
+              const badgeLabel = t.hash === '#/' ? '確認待ちのレシートあり' : '新しい提案あり'
               return (
                 <a
                   key={t.hash}
                   href={t.hash}
                   aria-current={tab === t.hash ? 'page' : undefined}
-                  aria-label={badge ? `${t.label}（確認待ちのレシートあり）` : undefined}
+                  aria-label={badge ? `${t.label}（${badgeLabel}）` : undefined}
                 >
                   <span className="tab-icon">
                     <TabIcon name={t.icon} filled={tab === t.hash} />
@@ -207,6 +222,31 @@ function useReceiptToast(reader: ReceiptReader, away: boolean) {
     return () => clearTimeout(timer)
   }, [toast])
   return toast
+}
+
+/** 献立タブの外にいる間に提案が終わったら、今の画面の下で知らせ、終わったときは印も付ける（D-88） */
+function useMealToast(planner: MealPlanner, tab: TabHash) {
+  const away = tab !== '#/meals'
+  const [toast, setToast] = useState<PlannerEvent | null>(null)
+  const [badge, setBadge] = useState(false)
+  useEffect(() => {
+    if (!away) return
+    const off = planner.onEvent((e) => {
+      setToast(e)
+      if (e.kind === 'done') setBadge(true)
+    })
+    // 献立タブを開いたら（別のタブにいる間が終わったら）印を消す
+    return () => {
+      off()
+      setBadge(false)
+    }
+  }, [planner, away])
+  useEffect(() => {
+    if (!toast) return
+    const timer = setTimeout(() => setToast(null), RECEIPT_TOAST_MS)
+    return () => clearTimeout(timer)
+  }, [toast])
+  return { toast, badge }
 }
 
 function currentTab(): TabHash {

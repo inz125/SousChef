@@ -155,3 +155,40 @@ describe('MealPlanner の料理の修正（D-64）', () => {
     expect(planner.getSnapshot()!.plans[0].revisions).toBeUndefined()
   })
 })
+
+describe('MealPlanner 提案の終わりの知らせ（D-88）', () => {
+  it('待っている間は suggesting が true で、購読者に知らせる。終わったら案を出して done を流す', async () => {
+    const api = new FakeMealsApi()
+    api.hold = true
+    const planner = new MealPlanner(api, memoryStore())
+    const events: string[] = []
+    planner.onEvent((e) => events.push(e.kind))
+    let notified = 0
+    planner.subscribe(() => notified++)
+
+    const pending = planner.suggest(conditions)
+    expect(planner.getSuggesting()).toBe(true)
+    expect(notified).toBeGreaterThan(0)
+    api.release()
+    await pending
+
+    expect(planner.getSuggesting()).toBe(false)
+    expect(planner.getSnapshot()?.plans).toHaveLength(3)
+    expect(events).toEqual(['done'])
+  })
+
+  it('失敗したら failed と理由を流し、前の結果は残す', async () => {
+    const api = new FakeMealsApi()
+    const planner = new MealPlanner(api, memoryStore())
+    await planner.suggest(conditions)
+    api.error = '本日の提案の上限に達しました'
+    const events: unknown[] = []
+    planner.onEvent((e) => events.push(e))
+
+    await expect(planner.suggest(conditions)).rejects.toThrow(/上限/)
+
+    expect(planner.getSuggesting()).toBe(false)
+    expect(planner.getSnapshot()?.plans).toHaveLength(3)
+    expect(events).toEqual([{ kind: 'failed', message: '本日の提案の上限に達しました' }])
+  })
+})

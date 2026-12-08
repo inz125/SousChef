@@ -20,7 +20,7 @@ import { dishesOf, type Course } from '../../supabase/functions/_shared/meals.ts
 import type { MealPlanner, ShownPlan } from './mealPlanner'
 import { MealInterview } from './MealInterview'
 import { conditionsSummary } from './conditionsSummary'
-import { MealsError, type MealConditions, type MealOutline, type MealSuggestion } from './MealsApi'
+import type { MealConditions, MealOutline, MealSuggestion } from './MealsApi'
 
 type Props = {
   /** 表示中の提案とレシピ作り。タブを移ってもレシピ作りを続けるよう、アプリで 1 つ持つ（D-63） */
@@ -64,6 +64,8 @@ export function MealsScreen({
 }: Props) {
   const { savedNames, microwaveNames, toggle } = useSavedDishes(recipes)
   const last = useSyncExternalStore(planner.subscribe, planner.getSnapshot)
+  // 待っていることは planner が持つので、タブを移って戻っても「考えています…」を出し続ける（D-88）
+  const loading = useSyncExternalStore(planner.subscribe, planner.getSuggesting)
   // 表示中の案を提案したときの条件。「同条件でもう一度」はこの条件で提案し直す
   const conditions = last?.conditions ?? INITIAL
   const plans = last?.plans ?? null
@@ -82,11 +84,12 @@ export function MealsScreen({
   const [presetMustUse, setPresetMustUse] = useState(() =>
     start && !planner.suggesting ? start.mustUse : null,
   )
-  const [interview, setInterview] = useState<number | null>(presetMustUse ? 0 : last ? null : 0)
+  const [interview, setInterview] = useState<number | null>(
+    presetMustUse ? 0 : last || loading ? null : 0,
+  )
   useEffect(() => {
     if (start) onStarted?.()
   }, [start, onStarted])
-  const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   /** 開いている案の番号。レシピが届いたら開いたまま表示を更新する */
   const [opened, setOpened] = useState<number | null>(null)
@@ -99,18 +102,26 @@ export function MealsScreen({
       .finally(() => setStockLoaded(true))
   }, [reload])
 
-  async function suggest(next: MealConditions) {
-    setLoading(true)
+  // 終わり・失敗は、この画面で頼んだときも戻ってから終わったときも、planner の知らせで受ける
+  useEffect(
+    () =>
+      planner.onEvent((e) => {
+        if (e.kind === 'done') {
+          setOpened(null)
+          setInterview(null)
+        } else {
+          setError(e.message)
+          // 質問を飛ばして来て前の結果もないときは、1 問目から聞き直す
+          setInterview((n) => n ?? (planner.getSnapshot() ? null : 0))
+        }
+      }),
+    [planner],
+  )
+
+  function suggest(next: MealConditions) {
     setError(null)
-    try {
-      await planner.suggest(next)
-      setOpened(null)
-      setInterview(null)
-    } catch (err) {
-      setError(err instanceof MealsError ? err.message : '献立の提案に失敗しました')
-    } finally {
-      setLoading(false)
-    }
+    // 失敗は planner の知らせで受ける
+    planner.suggest(next).catch(() => {})
   }
 
   const shown = opened === null ? null : (plans?.[opened] ?? null)
