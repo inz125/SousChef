@@ -2108,3 +2108,83 @@ input {
 .empty-state button:disabled {
   opacity: 0.4;
 }
+
+/* 提案を待つ間のシェフ（D-89）。動きは transform と opacity だけ */
+.loading .thinking-chef {
+  display: block;
+  width: 160px;
+  height: auto;
+  margin: 0 auto 4px;
+  overflow: visible;
+}
+
+.loading p {
+  margin: 0;
+}
+
+.thinking-chef-head {
+  transform-origin: 80px 100px;
+  animation: thinking-tilt 5s ease-in-out infinite;
+}
+
+/* 料理は 1 つ 1.5 秒ほど見え、4 つで一巡 6 秒。ずらして重ねる */
+.thinking-dish {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: thinking-dish 6s ease-in-out infinite both;
+}
+
+.thinking-dish-2 {
+  animation-delay: 1.5s;
+}
+
+.thinking-dish-3 {
+  animation-delay: 3s;
+}
+
+.thinking-dish-4 {
+  animation-delay: 4.5s;
+}
+
+@keyframes thinking-tilt {
+  0%,
+  100% {
+    transform: rotate(-6deg);
+  }
+
+  50% {
+    transform: rotate(6deg);
+  }
+}
+
+@keyframes thinking-dish {
+  0% {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+
+  5%,
+  21% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  25%,
+  100% {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+
+/* 動きを止める指定は上の指定より後に置く。吹き出しにはご飯茶碗だけを見せる */
+@media (prefers-reduced-motion: reduce) {
+  .thinking-chef-head,
+  .thinking-dish {
+    animation: none;
+  }
+
+  .thinking-dish-1 {
+    opacity: 1;
+  }
+}
