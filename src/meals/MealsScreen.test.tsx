@@ -1836,6 +1836,20 @@ describe('MealsScreen 提案を待つ間のシェフ（D-89）', () => {
     expect(chef()).not.toBeInTheDocument()
   })
 
+  it('レシピを作っている間は、案の一覧にもダイアログにも出さず、「レシピを作っています…」だけを出す', async () => {
+    const api = new FakeMealsApi()
+    api.holdRecipes = true
+    const { user } = setup(api)
+    await suggest(user)
+    const card = (await screen.findAllByRole('article'))[0]
+    expect(card).toHaveTextContent('レシピを作っています…')
+    await user.click(within(card).getByRole('button', { name: /のレシピを見る$/ }))
+    const dialog = await screen.findByRole('dialog')
+
+    expect(dialog).toHaveTextContent('レシピを作っています…')
+    expect(chef()).not.toBeInTheDocument()
+  })
+
   it('タブを移って戻っても、まだ待っていれば出ている', async () => {
     const api = new FakeMealsApi()
     api.hold = true

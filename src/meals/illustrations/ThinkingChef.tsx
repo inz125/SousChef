@@ -16,7 +16,7 @@ export function ThinkingChef() {
     >
       {/* 体（エプロン）と腕組み */}
       <path
-        d="M48 150c0-26 12-42 32-42s32 16 32 42Z"
+        d="M48 150c0-30 12-50 32-50s32 20 32 50Z"
         fill="#f4f1ea"
         stroke="#c9c2ae"
         strokeWidth="1.5"
